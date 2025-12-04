@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Random Minecraft Server Finder</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎮</text></svg>">
     <style>
         * {
             margin: 0;
@@ -169,6 +170,11 @@
             color: #667eea;
             font-family: 'Courier New', monospace;
             font-weight: 600;
+            cursor: pointer;
+        }
+
+        .server-ip:hover {
+            text-decoration: underline;
         }
 
         .server-info {
@@ -234,12 +240,62 @@
         .error.show {
             display: block;
         }
+
+        .info-banner {
+            background: #fff3cd;
+            border: 1px solid #ffc107;
+            color: #856404;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-size: 0.9em;
+        }
+
+        .info-banner strong {
+            display: block;
+            margin-bottom: 5px;
+        }
+
+        .copy-notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #28a745;
+            color: white;
+            padding: 12px 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            display: none;
+            animation: slideInRight 0.3s ease-out;
+        }
+
+        .copy-notification.show {
+            display: block;
+        }
+
+        @keyframes slideInRight {
+            from {
+                opacity: 0;
+                transform: translateX(100px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
     </style>
 </head>
 <body>
+    <div class="copy-notification" id="copyNotification">✓ IP copied to clipboard!</div>
+    
     <div class="container">
         <h1>🎮 Minecraft Server Finder</h1>
         <p class="subtitle">Discover random Minecraft servers from the Server Seeker database</p>
+
+        <div class="info-banner">
+            <strong>⚠️ CORS Proxy Required</strong>
+            This site uses a CORS proxy to access the Server Seeker API. If searches fail, the proxy may be rate-limited or down.
+        </div>
 
         <div class="search-section">
             <div class="input-group">
@@ -274,7 +330,7 @@
                 <img class="server-icon" id="serverIcon" src="" alt="Server Icon">
                 <div class="server-title">
                     <h2 id="serverName">Server Name</h2>
-                    <div class="server-ip" id="serverIp">0.0.0.0:25565</div>
+                    <div class="server-ip" id="serverIp" onclick="copyToClipboard()" title="Click to copy">0.0.0.0:25565</div>
                 </div>
             </div>
 
@@ -300,7 +356,10 @@
     </div>
 
     <script>
+        // Use CORS proxy to access the API
+        const CORS_PROXY = 'https://corsproxy.io/?';
         const API_BASE = 'https://api.serverseeker.net';
+        let currentServerIp = '';
 
         function cleanIp(ip) {
             const hex = ('0'.repeat(8) + ip.toString(16)).slice(-8);
@@ -324,6 +383,20 @@
             return stripMinecraftColors(text);
         }
 
+        function copyToClipboard() {
+            if (!currentServerIp) return;
+            
+            navigator.clipboard.writeText(currentServerIp).then(() => {
+                const notification = document.getElementById('copyNotification');
+                notification.classList.add('show');
+                setTimeout(() => {
+                    notification.classList.remove('show');
+                }, 2000);
+            }).catch(err => {
+                console.error('Failed to copy:', err);
+            });
+        }
+
         async function getRandomServer() {
             const description = document.getElementById('description').value.trim();
             const version = document.getElementById('version').value.trim();
@@ -344,16 +417,25 @@
                 if (version) params.append('version', version);
                 if (params.toString()) url += `?${params.toString()}`;
 
-                const response = await fetch(url);
+                // Try direct request first
+                let response;
+                try {
+                    response = await fetch(url);
+                    if (!response.ok) throw new Error('Direct fetch failed');
+                } catch (directError) {
+                    // If direct fails, use CORS proxy
+                    response = await fetch(CORS_PROXY + encodeURIComponent(url));
+                }
+
                 const data = await response.json();
 
                 if (!data.ok || !data.data) {
-                    throw new Error('No servers found matching your criteria');
+                    throw new Error('No servers found matching your criteria. Try different filters or search again.');
                 }
 
                 displayServer(data.data);
             } catch (err) {
-                error.textContent = err.message || 'Failed to fetch server. Please try again.';
+                error.textContent = err.message || 'Failed to fetch server. The CORS proxy may be rate-limited. Please try again in a moment.';
                 error.classList.add('show');
             } finally {
                 loading.classList.remove('show');
@@ -385,7 +467,8 @@
             // Set IP address
             const ip = cleanIp(server.ip);
             const port = server.port === 25565 ? '' : `:${server.port}`;
-            serverIp.textContent = `${ip}${port}`;
+            currentServerIp = `${ip}${port}`;
+            serverIp.textContent = currentServerIp;
 
             // Set players
             players.textContent = `${server.players.online}/${server.players.max}`;
